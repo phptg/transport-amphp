@@ -45,13 +45,13 @@ final readonly class AmpTransport implements TransportInterface
     private HttpClient $client;
 
     /**
-     * @param MimeTypeResolverInterface $mimeTypeResolver MIME type resolver for determining file types. Defaults
-     * to {@see ApacheMimeTypeResolver}.
      * @param HttpClient|null $client HTTP client for making requests. `null` means a client built with
      * {@see HttpClientBuilder::buildDefault()} is used. A custom client may be used, for example, to tune
      * the connection pool or add interceptors. The default client retries GET requests, i.e. `get()`,
      * `longPoll()` and file downloads, up to twice on any `HttpException`, e.g. a timeout, so such a request
      * may take up to three times the corresponding timeout; a POST request is retried only if not sent yet.
+     * @param MimeTypeResolverInterface $mimeTypeResolver MIME type resolver for determining file types. Defaults
+     * to {@see ApacheMimeTypeResolver}.
      * @param float $tcpConnectTimeout Timeout in seconds for establishing the TCP connection for each request.
      * `0` means no timeout. Defaults to `10`.
      * @param float $tlsHandshakeTimeout Timeout in seconds for the TLS handshake for each request. `0` means
@@ -89,8 +89,8 @@ final readonly class AmpTransport implements TransportInterface
      * of any size. Otherwise keep it finite: `0` slows down HTTP/2 downloads.
      */
     public function __construct(
-        private MimeTypeResolverInterface $mimeTypeResolver = new ApacheMimeTypeResolver(),
         ?HttpClient $client = null,
+        private MimeTypeResolverInterface $mimeTypeResolver = new ApacheMimeTypeResolver(),
         private float $tcpConnectTimeout = 10.0,
         private float $tlsHandshakeTimeout = 10.0,
         private float $apiTransferTimeout = 60.0,
@@ -276,7 +276,8 @@ final readonly class AmpTransport implements TransportInterface
         }
 
         $metadata = stream_get_meta_data($file->pathOrResource);
-        if ($metadata['wrapper_type'] === 'plainfile' && isset($metadata['uri'])) {
+        // @phpstan-ignore-next-line nullCoalesce.offset (PHPStan considers the "wrapper_type" key to always exist)
+        if (($metadata['wrapper_type'] ?? null) === 'plainfile' && isset($metadata['uri'])) {
             return StreamedContent::fromFile($metadata['uri'], $mimeType);
         }
 
