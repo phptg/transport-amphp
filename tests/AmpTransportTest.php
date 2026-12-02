@@ -9,6 +9,7 @@ use Amp\ByteStream\StreamException;
 use Amp\DeferredCancellation;
 use Amp\Http\Client\HttpClientBuilder;
 use Amp\Http\Client\HttpException;
+use Composer\Autoload\ClassLoader;
 use Phptg\BotApi\Transport\ApiResponse;
 use Phptg\BotApi\Transport\DownloadFileException;
 use Phptg\BotApi\Transport\MimeTypeResolver\MimeTypeResolverInterface;
@@ -16,6 +17,9 @@ use Phptg\BotApi\Type\InputFile;
 use Phptg\TransportAmphp\AmpTransport;
 use Phptg\TransportAmphp\Tests\Support\FakeInterceptor;
 use Phptg\TransportAmphp\Tests\Support\UnwritableTempStream;
+use LogicException;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
@@ -240,6 +244,28 @@ final class AmpTransportTest extends TestCase
         $body = $request->getBody();
         $this->assertSame('application/x-www-form-urlencoded', $body->getContentType());
         $this->assertSame('chat_id=123&caption=', buffer($body->getContent()));
+    }
+
+    /**
+     * The `amphp/file` package is optional, so uploading a file by its path has to fail with a clear message when
+     * the package is missing.
+     */
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testPostWithFileByPathFailsWithoutAmpFile(): void
+    {
+        // Simulates the missing package: the Composer autoloader must not be able to load the `Amp\File\*` classes.
+        // The test runs in a separate process, where none of them is loaded yet.
+        foreach (spl_autoload_functions() as $autoloader) {
+            if (is_array($autoloader) && $autoloader[0] instanceof ClassLoader) {
+                $autoloader[0]->setPsr4('Amp\\File\\', []);
+            }
+        }
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('The amphp/file package is required');
+
+        (new AmpTransport())->postWithFiles(self::FAKE_URL, [], ['photo' => new InputFile('/non-existent/photo.jpg')]);
     }
 
     #[TestWith([false])]

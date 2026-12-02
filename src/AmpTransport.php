@@ -9,6 +9,7 @@ use Amp\ByteStream\ReadableResourceStream;
 use Amp\ByteStream\StreamException;
 use Amp\Cancellation;
 use Amp\CancelledException;
+use Amp\File\Filesystem;
 use Amp\File\FilesystemException;
 use Amp\Http\Client\Form;
 use Amp\Http\Client\HttpClient;
@@ -23,6 +24,7 @@ use Phptg\BotApi\Transport\MimeTypeResolver\ApacheMimeTypeResolver;
 use Phptg\BotApi\Transport\MimeTypeResolver\MimeTypeResolverInterface;
 use Phptg\BotApi\Transport\TransportInterface;
 use Phptg\BotApi\Type\InputFile;
+use LogicException;
 
 use function Amp\File\getSize;
 use function Amp\File\openFile;
@@ -39,7 +41,7 @@ use function strlen;
  *
  * {@see AmpTransport::postWithFiles()} uploads a local file, i.e. an {@see InputFile} with a path or a resource
  * of a regular file, using the `amphp/file` package, which is not installed with this package and must be
- * installed separately to upload such files.
+ * installed separately to upload such files; without it, uploading such a file throws a {@see LogicException}.
  *
  * @api
  */
@@ -269,6 +271,7 @@ final readonly class AmpTransport implements TransportInterface
      * @return HttpContent The request body content for the file.
      *
      * @throws HttpException If the file could not be opened.
+     * @throws LogicException If the `amphp/file` package is not installed.
      */
     private function createFileContent(InputFile $file): HttpContent
     {
@@ -298,9 +301,16 @@ final readonly class AmpTransport implements TransportInterface
      * Streams a local file. The file is closed as soon as it has been read, see {@see AutoClosingStream}.
      *
      * @throws HttpException If the file could not be opened.
+     * @throws LogicException If the `amphp/file` package is not installed.
      */
     private static function createFileContentFromPath(string $path, ?string $mimeType): HttpContent
     {
+        if (!class_exists(Filesystem::class)) {
+            throw new LogicException(
+                'The amphp/file package is required to upload a file passed as a path or a regular file resource. Install it with "composer require amphp/file".',
+            );
+        }
+
         try {
             return StreamedContent::fromStream(new AutoClosingStream(openFile($path, 'r')), getSize($path), $mimeType);
         } catch (FilesystemException $exception) {
