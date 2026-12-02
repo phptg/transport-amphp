@@ -9,6 +9,7 @@ use Amp\ByteStream\ReadableResourceStream;
 use Amp\ByteStream\StreamException;
 use Amp\Cancellation;
 use Amp\CancelledException;
+use Amp\File\FilesystemException;
 use Amp\Http\Client\Form;
 use Amp\Http\Client\HttpClient;
 use Amp\Http\Client\HttpClientBuilder;
@@ -23,6 +24,8 @@ use Phptg\BotApi\Transport\MimeTypeResolver\MimeTypeResolverInterface;
 use Phptg\BotApi\Transport\TransportInterface;
 use Phptg\BotApi\Type\InputFile;
 
+use function Amp\File\getSize;
+use function Amp\File\openFile;
 use function is_string;
 use function sprintf;
 use function strlen;
@@ -258,8 +261,8 @@ final readonly class AmpTransport implements TransportInterface
 
     /**
      * Creates the request body content for a file to upload. A path or a resource of a regular file is streamed
-     * with {@see StreamedContent::fromFile()}, which requires the optional `amphp/file` package, see the class
-     * description; any other resource is streamed with {@see ReadableResourceStream}.
+     * with the optional `amphp/file` package, see the class description; any other resource is streamed with
+     * {@see ReadableResourceStream}.
      *
      * @param InputFile $file The file to upload.
      *
@@ -272,13 +275,13 @@ final readonly class AmpTransport implements TransportInterface
         $mimeType = $this->mimeTypeResolver->resolve($file);
 
         if (is_string($file->pathOrResource)) {
-            return StreamedContent::fromFile($file->pathOrResource, $mimeType);
+            return self::createFileContentFromPath($file->pathOrResource, $mimeType);
         }
 
         $metadata = stream_get_meta_data($file->pathOrResource);
         // @phpstan-ignore-next-line nullCoalesce.offset (PHPStan considers the "wrapper_type" key to always exist)
         if (($metadata['wrapper_type'] ?? null) === 'plainfile' && isset($metadata['uri'])) {
-            return StreamedContent::fromFile($metadata['uri'], $mimeType);
+            return self::createFileContentFromPath($metadata['uri'], $mimeType);
         }
 
         if ($metadata['seekable']) {
@@ -289,5 +292,19 @@ final readonly class AmpTransport implements TransportInterface
             content: new ReadableResourceStream($file->pathOrResource),
             contentType: $mimeType,
         );
+    }
+
+    /**
+     * Streams a local file. The file is closed as soon as it has been read, see {@see AutoClosingStream}.
+     *
+     * @throws HttpException If the file could not be opened.
+     */
+    private static function createFileContentFromPath(string $path, ?string $mimeType): HttpContent
+    {
+        try {
+            return StreamedContent::fromStream(new AutoClosingStream(openFile($path, 'r')), getSize($path), $mimeType);
+        } catch (FilesystemException $exception) {
+            throw new HttpException('Failed to open file: ' . $path, 0, $exception);
+        }
     }
 }

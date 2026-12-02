@@ -249,19 +249,23 @@ final class AmpTransportTest extends TestCase
         $photoPath = $this->createFile('photo.jpg', 'jpeg data');
         $resource = fopen($openByFileUri ? self::toFileUri($photoPath) : $photoPath, 'rb');
         $this->assertIsResource($resource);
-        // Move the pointer: the file is read by the transport by its path, so the pointer must not matter.
-        $this->assertSame('jpeg ', fread($resource, 5));
-        $interceptor = FakeInterceptor::ok();
-        $transport = new AmpTransport((new HttpClientBuilder())->intercept($interceptor)->build());
+        try {
+            // Move the pointer: the file is read by the transport by its path, so the pointer must not matter.
+            $this->assertSame('jpeg ', fread($resource, 5));
+            $interceptor = FakeInterceptor::ok();
+            $transport = new AmpTransport((new HttpClientBuilder())->intercept($interceptor)->build());
 
-        $transport->postWithFiles(self::FAKE_URL, [], ['photo' => new InputFile($resource)]);
+            $transport->postWithFiles(self::FAKE_URL, [], ['photo' => new InputFile($resource)]);
 
-        $request = $interceptor->sentRequest();
-        $this->assertIsInt($request->getBody()->getContentLength());
-        $this->assertSame(5, ftell($resource));
-        $this->assertMultipartBody($interceptor, [
-            "Content-Disposition: form-data; name=\"photo\"; filename=\"photo.jpg\"\r\nContent-Type: image/jpeg\r\nContent-Transfer-Encoding: binary\r\n\r\njpeg data",
-        ]);
+            $request = $interceptor->sentRequest();
+            $this->assertIsInt($request->getBody()->getContentLength());
+            $this->assertSame(5, ftell($resource));
+            $this->assertMultipartBody($interceptor, [
+                "Content-Disposition: form-data; name=\"photo\"; filename=\"photo.jpg\"\r\nContent-Type: image/jpeg\r\nContent-Transfer-Encoding: binary\r\n\r\njpeg data",
+            ]);
+        } finally {
+            fclose($resource);
+        }
     }
 
     public function testPostWithFileBySeekableStreamResource(): void
