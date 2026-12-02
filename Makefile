@@ -1,12 +1,12 @@
 .DEFAULT_GOAL := help
 
-scaffolder: ## Run scaffolder
+zizmor: ARGS ?= --persona auditor --color always
+zizmor: ## Run zizmor security audit (1.25.2)
 	docker run \
-      --volume .:/project \
-      --user $(shell id -u):$(shell id -g) \
-      --interactive --tty --rm --init \
-      ghcr.io/phptg/scaffolder:latest \
-      $(RUN_ARGS)
+      --volume .:/project:ro \
+      --rm \
+      ghcr.io/zizmorcore/zizmor@sha256:14ea7f5cc7c67933394a35b5a38a277397818d232602635edb2010b313afb110 \
+      $(ARGS) /project
 
 # Output the help for each task, see https://marmelab.com/blog/2016/02/29/auto-documented-makefile.html
 help: ## This help.
