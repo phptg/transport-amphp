@@ -48,7 +48,16 @@ jobs:
       - name: Run Rector
         run: ./vendor/bin/rector
 
+      # The token of a pull request from a fork or created by Dependabot is read-only, so the fixes cannot be pushed
+      # back: such a pull request fails instead, and the author has to apply the fixes.
+      - name: Fail on changes that cannot be pushed
+        if: github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]'
+        run: |
+          git add '*.php'
+          git diff --staged --exit-code
+
       - name: Commit changes
+        if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HEAD_REF: ${{ github.head_ref }}
