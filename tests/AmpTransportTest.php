@@ -7,6 +7,9 @@ namespace Phptg\TransportAmphp\Tests;
 use Amp\ByteStream\ReadableIterableStream;
 use Amp\ByteStream\StreamException;
 use Amp\DeferredCancellation;
+use Amp\File\File;
+use Amp\File\FilesystemDriver;
+use Amp\File\FilesystemException;
 use Amp\Http\Client\HttpClientBuilder;
 use Amp\Http\Client\HttpException;
 use Composer\Autoload\ClassLoader;
@@ -24,8 +27,12 @@ use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 use function Amp\ByteStream\buffer;
+use function Amp\File\createDefaultDriver;
+use function Amp\File\filesystem;
 use function Amp\Socket\listen;
 use function Amp\async;
+use function ltrim;
+use function str_replace;
 use function strlen;
 
 final class AmpTransportTest extends TestCase
@@ -268,6 +275,69 @@ final class AmpTransportTest extends TestCase
         (new AmpTransport())->postWithFiles(self::FAKE_URL, [], ['photo' => new InputFile('/non-existent/photo.jpg')]);
     }
 
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testPostWithFileByPathGivenAsFileUri(): void
+    {
+        $photoPath = $this->createFile('photo.jpg', 'jpeg data');
+        $uri = 'FILE://LOCALHOST/' . ltrim($photoPath, '/');
+
+        // The default driver opens files with PHP `fopen()`, which understands `file://` URIs, unlike the UV one,
+        // so the path passed to the driver is checked explicitly. The driver cannot be restored, hence the separate
+        // process.
+        $defaultDriver = createDefaultDriver();
+        $driver = $this->createMock(FilesystemDriver::class);
+        $driver
+            ->expects($this->once())
+            ->method('openFile')
+            ->with(self::identicalTo($photoPath))
+            ->willReturnCallback(static fn(string $path, string $mode): File => $defaultDriver->openFile($path, $mode));
+        $driver
+            ->expects($this->once())
+            ->method('getStatus')
+            ->with(self::identicalTo($photoPath))
+            ->willReturnCallback(static fn(string $path): ?array => $defaultDriver->getStatus($path));
+        filesystem($driver);
+
+        $interceptor = FakeInterceptor::ok();
+        $transport = new AmpTransport((new HttpClientBuilder())->intercept($interceptor)->build());
+
+        $transport->postWithFiles(self::FAKE_URL, [], ['photo' => new InputFile($uri)]);
+
+        $request = $interceptor->sentRequest();
+        // The file is streamed by its path, so the body length is known in advance.
+        $this->assertIsInt($request->getBody()->getContentLength());
+        $this->assertMultipartBody($interceptor, [
+            "Content-Disposition: form-data; name=\"photo\"; filename=\"photo.jpg\"\r\nContent-Type: image/jpeg\r\nContent-Transfer-Encoding: binary\r\n\r\njpeg data",
+        ]);
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testPostWithFileByPathGivenAsFileUriWithDriveLetter(): void
+    {
+        $driver = $this->createMock(FilesystemDriver::class);
+        $driver
+            ->expects($this->once())
+            ->method('openFile')
+            ->with(self::identicalTo('C:/dir/photo.jpg'))
+            ->willThrowException(new FilesystemException('Failed to open file'));
+        filesystem($driver);
+
+        $interceptor = FakeInterceptor::ok();
+        $transport = new AmpTransport((new HttpClientBuilder())->intercept($interceptor)->build());
+
+        $this->expectException(HttpException::class);
+        $this->expectExceptionMessage('Failed to open file: file:///C:/dir/photo.jpg');
+        $transport->postWithFiles(self::FAKE_URL, [], ['photo' => new InputFile('file:///C:/dir/photo.jpg')]);
+    }
+
+    /**
+     * The metadata of a file opened via a `file://` URI keeps the URI as its path, so the transport converts it
+     * to a plain path as well.
+     */
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     #[TestWith([false])]
     #[TestWith([true])]
     public function testPostWithFileByRegularFileResource(bool $openByFileUri): void
@@ -278,6 +348,24 @@ final class AmpTransportTest extends TestCase
         try {
             // Move the pointer: the file is read by the transport by its path, so the pointer must not matter.
             $this->assertSame('jpeg ', fread($resource, 5));
+
+            // The default driver opens files with PHP `fopen()`, which understands `file://` URIs, unlike the UV
+            // one, so the path passed to the driver is checked explicitly. The driver cannot be restored, hence
+            // the separate process.
+            $defaultDriver = createDefaultDriver();
+            $driver = $this->createMock(FilesystemDriver::class);
+            $driver
+                ->expects($this->once())
+                ->method('openFile')
+                ->with(self::identicalTo($photoPath))
+                ->willReturnCallback(static fn(string $path, string $mode): File => $defaultDriver->openFile($path, $mode));
+            $driver
+                ->expects($this->once())
+                ->method('getStatus')
+                ->with(self::identicalTo($photoPath))
+                ->willReturnCallback(static fn(string $path): ?array => $defaultDriver->getStatus($path));
+            filesystem($driver);
+
             $interceptor = FakeInterceptor::ok();
             $transport = new AmpTransport((new HttpClientBuilder())->intercept($interceptor)->build());
 
@@ -541,10 +629,10 @@ final class AmpTransportTest extends TestCase
      */
     private function createFile(string $filename, string $content): string
     {
-        $directory = sys_get_temp_dir() . DIRECTORY_SEPARATOR . uniqid('phptg-');
+        $directory = str_replace('\\', '/', sys_get_temp_dir()) . '/' . uniqid('phptg-');
         $this->assertTrue(mkdir($directory));
 
-        $path = $directory . DIRECTORY_SEPARATOR . $filename;
+        $path = $directory . '/' . $filename;
         $this->assertSame(strlen($content), file_put_contents($path, $content));
 
         // The file is registered before its directory, so that it is deleted first in tearDown().
@@ -556,7 +644,7 @@ final class AmpTransportTest extends TestCase
 
     private static function toFileUri(string $path): string
     {
-        return 'file://' . (DIRECTORY_SEPARATOR === '/' ? '' : '/') . str_replace('\\', '/', $path);
+        return 'file://' . (DIRECTORY_SEPARATOR === '/' ? '' : '/') . $path;
     }
 
     /**

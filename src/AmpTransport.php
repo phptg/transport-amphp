@@ -29,8 +29,12 @@ use LogicException;
 use function Amp\File\getSize;
 use function Amp\File\openFile;
 use function is_string;
+use function preg_match;
 use function sprintf;
+use function str_starts_with;
 use function strlen;
+use function strtolower;
+use function substr;
 
 /**
  * HTTP transport for the Telegram Bot API based on the Amp HTTP client.
@@ -311,10 +315,27 @@ final readonly class AmpTransport implements TransportInterface
             );
         }
 
+        $filePath = self::toPlainFilePath($path);
+
         try {
-            return StreamedContent::fromStream(new AutoClosingStream(openFile($path, 'r')), getSize($path), $mimeType);
+            return StreamedContent::fromStream(new AutoClosingStream(openFile($filePath, 'r')), getSize($filePath), $mimeType);
         } catch (FilesystemException $exception) {
             throw new HttpException('Failed to open file: ' . $path, 0, $exception);
         }
+    }
+
+    private static function toPlainFilePath(string $uri): string
+    {
+        if (!str_starts_with(strtolower($uri), 'file://')) {
+            return $uri;
+        }
+
+        $path = substr($uri, strlen('file://'));
+        if (str_starts_with(strtolower($path), 'localhost/')) {
+            $path = substr($path, strlen('localhost'));
+        }
+
+        // A Windows drive letter path has no leading slash: `file:///C:/dir/photo.jpg` is `C:/dir/photo.jpg`.
+        return preg_match('{^/[a-zA-Z]:}', $path) === 1 ? substr($path, 1) : $path;
     }
 }
