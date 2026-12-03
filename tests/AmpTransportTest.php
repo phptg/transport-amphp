@@ -275,16 +275,14 @@ final class AmpTransportTest extends TestCase
         (new AmpTransport())->postWithFiles(self::FAKE_URL, [], ['photo' => new InputFile('/non-existent/photo.jpg')]);
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
     public function testPostWithFileByPathGivenAsFileUri(): void
     {
         $photoPath = $this->createFile('photo.jpg', 'jpeg data');
         $uri = 'FILE://LOCALHOST/' . ltrim($photoPath, '/');
 
         // The default driver opens files with PHP `fopen()`, which understands `file://` URIs, unlike the UV one,
-        // so the path passed to the driver is checked explicitly. The driver cannot be restored, hence the separate
-        // process.
+        // so the path passed to the driver is checked explicitly. The driver is application-wide, so it is
+        // replaced back with the default one in `finally`.
         $defaultDriver = createDefaultDriver();
         $driver = $this->createMock(FilesystemDriver::class);
         $driver
@@ -298,22 +296,23 @@ final class AmpTransportTest extends TestCase
             ->with(self::identicalTo($photoPath))
             ->willReturnCallback(static fn(string $path): ?array => $defaultDriver->getStatus($path));
         filesystem($driver);
+        try {
+            $interceptor = FakeInterceptor::ok();
+            $transport = new AmpTransport((new HttpClientBuilder())->intercept($interceptor)->build());
 
-        $interceptor = FakeInterceptor::ok();
-        $transport = new AmpTransport((new HttpClientBuilder())->intercept($interceptor)->build());
+            $transport->postWithFiles(self::FAKE_URL, [], ['photo' => new InputFile($uri)]);
 
-        $transport->postWithFiles(self::FAKE_URL, [], ['photo' => new InputFile($uri)]);
-
-        $request = $interceptor->sentRequest();
-        // The file is streamed by its path, so the body length is known in advance.
-        $this->assertIsInt($request->getBody()->getContentLength());
-        $this->assertMultipartBody($interceptor, [
-            "Content-Disposition: form-data; name=\"photo\"; filename=\"photo.jpg\"\r\nContent-Type: image/jpeg\r\nContent-Transfer-Encoding: binary\r\n\r\njpeg data",
-        ]);
+            $request = $interceptor->sentRequest();
+            // The file is streamed by its path, so the body length is known in advance.
+            $this->assertIsInt($request->getBody()->getContentLength());
+            $this->assertMultipartBody($interceptor, [
+                "Content-Disposition: form-data; name=\"photo\"; filename=\"photo.jpg\"\r\nContent-Type: image/jpeg\r\nContent-Transfer-Encoding: binary\r\n\r\njpeg data",
+            ]);
+        } finally {
+            filesystem(createDefaultDriver());
+        }
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
     public function testPostWithFileByPathGivenAsFileUriWithDriveLetter(): void
     {
         $driver = $this->createMock(FilesystemDriver::class);
@@ -323,21 +322,22 @@ final class AmpTransportTest extends TestCase
             ->with(self::identicalTo('C:/dir/photo.jpg'))
             ->willThrowException(new FilesystemException('Failed to open file'));
         filesystem($driver);
-
         $interceptor = FakeInterceptor::ok();
         $transport = new AmpTransport((new HttpClientBuilder())->intercept($interceptor)->build());
 
-        $this->expectException(HttpException::class);
-        $this->expectExceptionMessage('Failed to open file: file:///C:/dir/photo.jpg');
-        $transport->postWithFiles(self::FAKE_URL, [], ['photo' => new InputFile('file:///C:/dir/photo.jpg')]);
+        try {
+            $this->expectException(HttpException::class);
+            $this->expectExceptionMessage('Failed to open file: file:///C:/dir/photo.jpg');
+            $transport->postWithFiles(self::FAKE_URL, [], ['photo' => new InputFile('file:///C:/dir/photo.jpg')]);
+        } finally {
+            filesystem(createDefaultDriver());
+        }
     }
 
     /**
      * The metadata of a file opened via a `file://` URI keeps the URI as its path, so the transport converts it
      * to a plain path as well.
      */
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
     #[TestWith([false])]
     #[TestWith([true])]
     public function testPostWithFileByRegularFileResource(bool $openByFileUri): void
@@ -350,8 +350,8 @@ final class AmpTransportTest extends TestCase
             $this->assertSame('jpeg ', fread($resource, 5));
 
             // The default driver opens files with PHP `fopen()`, which understands `file://` URIs, unlike the UV
-            // one, so the path passed to the driver is checked explicitly. The driver cannot be restored, hence
-            // the separate process.
+            // one, so the path passed to the driver is checked explicitly. The driver is application-wide, so it
+            // is replaced back with the default one in `finally`.
             $defaultDriver = createDefaultDriver();
             $driver = $this->createMock(FilesystemDriver::class);
             $driver
@@ -378,6 +378,7 @@ final class AmpTransportTest extends TestCase
                 "Content-Disposition: form-data; name=\"photo\"; filename=\"photo.jpg\"\r\nContent-Type: image/jpeg\r\nContent-Transfer-Encoding: binary\r\n\r\njpeg data",
             ]);
         } finally {
+            filesystem(createDefaultDriver());
             fclose($resource);
         }
     }
