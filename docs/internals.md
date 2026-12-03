@@ -8,12 +8,20 @@ The package is tested with [PHPUnit](https://phpunit.de/). To run tests:
 ./vendor/bin/phpunit
 ```
 
-## Static analysis
+## Mutation testing
 
-The code is statically analyzed with [Psalm](https://psalm.dev/). To run static analysis:
+The package tests are checked with [Infection](https://infection.github.io/) mutation framework. To run it:
 
 ```shell
-composer psalm
+composer infection
+```
+
+## Static analysis
+
+The code is statically analyzed with [PHPStan](https://phpstan.org/). To run static analysis:
+
+```shell
+composer phpstan
 ```
 
 ## Code style
@@ -23,6 +31,14 @@ code style. To check and fix code style:
 
 ```shell
 composer cs-fix
+```
+
+## Refactoring
+
+The code is refactored with [Rector](https://getrector.com/). To apply it:
+
+```shell
+composer rector
 ```
 
 ## Dependencies
