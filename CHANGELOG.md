@@ -1,5 +1,5 @@
 # AMPHP Transport for Telegram Bot API Change Log
 
-## under development
+## 0.1 December 3, 2026
 
 - Initial release.
