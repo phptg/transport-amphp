@@ -29,7 +29,7 @@
         "amphp/amp": "^3",
         "amphp/byte-stream": "^2",
         "amphp/http-client": "^5.3.8",
-        "phptg/bot-api": "dev-master as 0.24"
+        "phptg/bot-api": "^0.25"
     },
     "require-dev": {
         "amphp/file": "^3.0",
